@@ -8,7 +8,7 @@ use Semonto\ServerHealth\{
     ServerHealthTest
 };
 
-require_once __DIR__ . "../../ServerHealthTest.php";
+require_once __DIR__ . "/../ServerHealthTest.php";
 
 class MySQLMaxDBConnections extends ServerHealthTest
 {
@@ -20,12 +20,19 @@ class MySQLMaxDBConnections extends ServerHealthTest
         $description = "";
         $value = null;
 
-        $warning_percentage_threshold = isset($this->config['warning_percentage_threshold']) ? $this->config['warning_percentage_threshold'] :75;
-        $error_percentage_threshold = isset($this->config['error_percentage_threshold']) ? $this->config['error_percentage_threshold'] : 90;
+        $thresholds = $this->config + [
+            'warning_percentage_threshold' => 75,
+            'error_percentage_threshold' => 90,
+        ];
+        $warning_percentage_threshold = $thresholds['warning_percentage_threshold'];
+        $error_percentage_threshold = $thresholds['error_percentage_threshold'];
 
-        if ($warning_percentage_threshold >= $error_percentage_threshold) {
+        if (!is_numeric($warning_percentage_threshold) || !is_numeric($error_percentage_threshold)
+            || !is_finite((float) $warning_percentage_threshold) || !is_finite((float) $error_percentage_threshold)
+            || $warning_percentage_threshold < 0 || $error_percentage_threshold > 100
+            || $warning_percentage_threshold >= $error_percentage_threshold) {
             $status = ServerStates::error;
-            $description = "The warning percentage is bigger than the error percentage";
+            $description = "Invalid connection usage thresholds";
         } else if ($this->db === false) {
             $status = ServerStates::error;
             $description = "Failed to connect or login on the db server.";
@@ -56,14 +63,15 @@ class MySQLMaxDBConnections extends ServerHealthTest
                 }
 
                 if ($max_connections !== false && (int) $max_connections > 0 && $current_connections !== false && (int) $current_connections >= 0) {
-                    $percentage_connections = number_format((($current_connections / $max_connections) * 100), 2, ".", "");
+                    $percentage_connections = ($current_connections / $max_connections) * 100;
+                    $formatted_percentage = number_format($percentage_connections, 2, ".", "");
                     $value = $current_connections;
-                    $description = "Number of connections: $current_connections ($percentage_connections%)";
+                    $description = "Number of connections: $current_connections ($formatted_percentage%)";
 
-                    if ($percentage_connections >= $warning_percentage_threshold) {
-                        $status = ServerStates::warning;
-                    } else if ($percentage_connections >= $error_percentage_threshold) {
+                    if ($percentage_connections >= $error_percentage_threshold) {
                         $status = ServerStates::error;
+                    } else if ($percentage_connections >= $warning_percentage_threshold) {
+                        $status = ServerStates::warning;
                     }
                 } else {
                     $status = ServerStates::error;
