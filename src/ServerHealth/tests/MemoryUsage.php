@@ -8,7 +8,7 @@ use Semonto\ServerHealth\{
     ServerHealthTest
 };
 
-require_once __DIR__ . "../../ServerHealthTest.php";
+require_once __DIR__ . "/../ServerHealthTest.php";
 
 class MemoryUsage extends ServerHealthTest
 {
@@ -20,7 +20,7 @@ class MemoryUsage extends ServerHealthTest
             $res = [];
 
             $resultcode = -1;
-            $result = exec("vmstat -S M -s", $res, $resultcode);
+            $result = exec("LC_ALL=C vmstat -S M -s", $res, $resultcode);
            
             if ($result === false || $resultcode != 0) {
                 $errorMessage = "Cannot execute test, error code: $resultcode";
@@ -31,17 +31,34 @@ class MemoryUsage extends ServerHealthTest
                 );
             }
 
-            $total = $res[0];
-            $total = explode(" M", $total);
-            $total = $total[0];
-            $usage = $res[2];
-            $usage = explode(" M", $usage);
-            $usage = (float) trim($usage[0]);
-            $percent = ($usage / $total) * 100;
-            $description = "$usage M " . number_format($percent, 3) . " %";
+            $memory = [];
+            foreach ($res as $line) {
+                if (preg_match('/^\s*([0-9]+)\s+M (total|used) memory\s*$/', $line, $match)) {
+                    $memory[$match[2]] = (float) $match[1];
+                }
+            }
 
-            $warning_percentage_threshold = isset($this->config['warning_percentage_threshold']) ? $this->config['warning_percentage_threshold'] :90;
-            $error_percentage_threshold = isset($this->config['error_percentage_threshold']) ? $this->config['error_percentage_threshold'] : 95;
+            $total = $memory['total'] ?? 0;
+            $usage = $memory['used'] ?? null;
+            if ($total <= 0 || $usage === null || $usage > $total) {
+                return new ServerHealthResult($this->name, ServerStates::error, 'Invalid vmstat memory values');
+            }
+
+            $thresholds = $this->config + [
+                'warning_percentage_threshold' => 90,
+                'error_percentage_threshold' => 95,
+            ];
+            $warning_percentage_threshold = $thresholds['warning_percentage_threshold'];
+            $error_percentage_threshold = $thresholds['error_percentage_threshold'];
+            if (!is_numeric($warning_percentage_threshold) || !is_numeric($error_percentage_threshold)
+                || !is_finite((float) $warning_percentage_threshold) || !is_finite((float) $error_percentage_threshold)
+                || $warning_percentage_threshold < 0 || $error_percentage_threshold > 100
+                || $warning_percentage_threshold >= $error_percentage_threshold) {
+                return new ServerHealthResult($this->name, ServerStates::error, 'Invalid memory usage thresholds');
+            }
+
+            $percent = 100 * $usage / $total;
+            $description = "$usage M " . number_format($percent, 3) . " %";
 
             if ($percent >= $error_percentage_threshold) {
                 $status = ServerStates::error;
