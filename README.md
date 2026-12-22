@@ -14,8 +14,8 @@ megabytes.
 
 ## Tests
 
-Run the focused memory-usage fixture with:
+Run all focused fixtures with:
 
 ```bash
-php tests/memory_usage_test.php
+php tests/run.php
 ```
